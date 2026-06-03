@@ -1,0 +1,38 @@
+---
+- name: Bootstrap controlled EKS platform resources
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Prepare kubeconfig
+      ansible.builtin.import_tasks: tasks/eks_kubeconfig.yml
+
+    - name: Normalize bootstrap variables
+      ansible.builtin.set_fact:
+        eks_runtime_platform_namespace: "{{ platform_namespace | default(default_platform_namespace, true) }}"
+
+    - name: Ensure platform namespace exists
+      kubernetes.core.k8s:
+        kubeconfig: "{{ eks_runtime_kubeconfig_path }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ eks_runtime_platform_namespace }}"
+            labels:
+              app.kubernetes.io/managed-by: awx
+              platform.midhtech.local/environment: "{{ env | default('dev') }}"
+
+    - name: Read platform namespace
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ eks_runtime_kubeconfig_path }}"
+        api_version: v1
+        kind: Namespace
+        name: "{{ eks_runtime_platform_namespace }}"
+      register: platform_namespace_info
+
+    - name: Show bootstrap result
+      ansible.builtin.debug:
+        msg: "Namespace {{ eks_runtime_platform_namespace }} present: {{ platform_namespace_info.resources | length == 1 }}"

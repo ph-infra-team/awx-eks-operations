@@ -1,0 +1,5 @@
+---
+default_aws_region: us-east-1
+default_aws_assume_role_profile: awx-eks-admin
+default_eks_cluster_name: dev-midh-eks
+default_platform_namespace: platform-system

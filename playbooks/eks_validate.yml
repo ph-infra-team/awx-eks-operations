@@ -1,0 +1,46 @@
+---
+- name: Validate AWX access to EKS
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Prepare kubeconfig
+      ansible.builtin.import_tasks: tasks/eks_kubeconfig.yml
+
+    - name: Show AWS caller identity used by AWX
+      ansible.builtin.debug:
+        var: aws_identity.stdout
+
+    - name: Check kubectl client version
+      ansible.builtin.command: kubectl version --client=true
+      changed_when: false
+
+    - name: Check cluster API reachability
+      ansible.builtin.command: kubectl --kubeconfig {{ eks_runtime_kubeconfig_path }} cluster-info
+      changed_when: false
+
+    - name: List cluster nodes
+      ansible.builtin.command: kubectl --kubeconfig {{ eks_runtime_kubeconfig_path }} get nodes -o wide
+      register: node_list
+      changed_when: false
+
+    - name: List system pods
+      ansible.builtin.command: kubectl --kubeconfig {{ eks_runtime_kubeconfig_path }} get pods -A
+      register: pod_list
+      changed_when: false
+
+    - name: Validate Kubernetes API through kubernetes.core
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ eks_runtime_kubeconfig_path }}"
+        api_version: v1
+        kind: Namespace
+      register: namespace_info
+
+    - name: Show node summary
+      ansible.builtin.debug:
+        msg: "{{ node_list.stdout_lines }}"
+
+    - name: Show namespace count
+      ansible.builtin.debug:
+        msg: "Namespaces discovered: {{ namespace_info.resources | length }}"

@@ -1,0 +1,60 @@
+---
+- name: Run controlled Helm release operation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    helm_release_state: "{{ helm_release_state | default('dry_run', true) }}"
+    helm_release_name: "{{ helm_release_name | default('', true) }}"
+    helm_chart_ref: "{{ helm_chart_ref | default('', true) }}"
+    helm_values_file: "{{ helm_values_file | default('', true) }}"
+
+  tasks:
+    - name: Prepare kubeconfig
+      ansible.builtin.import_tasks: tasks/eks_kubeconfig.yml
+
+    - name: Normalize Helm variables
+      ansible.builtin.set_fact:
+        eks_runtime_helm_namespace: "{{ helm_namespace | default(platform_namespace | default(default_platform_namespace, true), true) }}"
+
+    - name: Validate Helm operation inputs
+      ansible.builtin.assert:
+        that:
+          - helm_release_state in ['dry_run', 'present', 'absent']
+          - helm_release_name | length > 0
+          - helm_chart_ref | length > 0 or helm_release_state == 'absent'
+        fail_msg: "Set helm_release_name and helm_chart_ref. helm_release_state must be dry_run, present, or absent."
+
+    - name: Ensure Helm namespace exists
+      kubernetes.core.k8s:
+        kubeconfig: "{{ eks_runtime_kubeconfig_path }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ eks_runtime_helm_namespace }}"
+      when: helm_release_state in ['dry_run', 'present']
+
+    - name: Build Helm upgrade command
+      ansible.builtin.set_fact:
+        helm_upgrade_command: >-
+          helm upgrade --install {{ helm_release_name }} {{ helm_chart_ref }}
+          --namespace {{ eks_runtime_helm_namespace }}
+          --kubeconfig {{ eks_runtime_kubeconfig_path }}
+          {% if helm_values_file | length > 0 %}--values {{ helm_values_file }}{% endif %}
+          {% if helm_release_state == 'dry_run' %}--dry-run --debug{% endif %}
+
+    - name: Run Helm upgrade or dry-run
+      ansible.builtin.command: "{{ helm_upgrade_command }}"
+      changed_when: helm_release_state == 'present'
+      when: helm_release_state in ['dry_run', 'present']
+
+    - name: Remove Helm release
+      ansible.builtin.command: >
+        helm uninstall {{ helm_release_name }}
+        --namespace {{ eks_runtime_helm_namespace }}
+        --kubeconfig {{ eks_runtime_kubeconfig_path }}
+      changed_when: true
+      when: helm_release_state == 'absent'

@@ -1,0 +1,113 @@
+---
+# AWX desired state for EKS operations.
+# The trusted central AWX configure template consumes this file through the
+# shared ansible/awx-app.yml pipeline.
+
+awx_app_name: awx-eks-operations
+env: dev
+organization: platform-team
+aws_region: us-east-1
+aws_assume_role_profile: awx-eks-admin
+eks_cluster_name: dev-midh-eks
+eks_platform_admin_role_arn: "{{ aws_assume_role_arn }}"
+
+controller_notifications_all: []
+
+controller_credentials_all:
+  - name: awx-eks-operations-assume-role
+    organization: platform-team
+    credential_type: "AWS Assume Role Profile"
+    inputs:
+      profile_name: "{{ aws_assume_role_profile }}"
+      role_arn: "{{ aws_assume_role_arn }}"
+      region: "{{ aws_region }}"
+
+controller_inventories_all:
+  - name: midh-dev-eks-control
+    organization: platform-team
+    description: "Control inventory for EKS API operations against dev-midh-eks."
+
+controller_inventory_sources_all: []
+controller_schedules_all: []
+controller_workflow_job_templates_all: []
+
+controller_projects_all:
+  - name: awx-eks-operations
+    organization: platform-team
+    scm_type: git
+    scm_url: "http://gitlab.midhtech.local/infra_team/automation/awx-eks-operations.git"
+    scm_branch: main
+    credential: "{{ awx_scm_credential_name }}"
+    update_project: true
+
+controller_job_templates_all:
+  - name: awx-eks-operations-validate
+    description: "Validate AWX access to the dev EKS cluster through AWS IAM and Kubernetes API calls."
+    organization: platform-team
+    project: awx-eks-operations
+    job_type: run
+    playbook: playbooks/eks_validate.yml
+    inventory: midh-dev-eks-control
+    execution_environment: ee-aws-kubernetes
+    credentials:
+      - "{{ awx_base_aws_credential_name }}"
+      - awx-eks-operations-assume-role
+    concurrent_jobs_enabled: false
+    ask_variables_on_launch: true
+    ask_inventory_on_launch: false
+    ask_scm_branch_on_launch: false
+    verbosity: 1
+    extra_vars:
+      env: "{{ env }}"
+      aws_region: "{{ aws_region }}"
+      aws_assume_role_profile: "{{ aws_assume_role_profile }}"
+      eks_cluster_name: "{{ eks_cluster_name }}"
+      eks_platform_admin_role_arn: "{{ eks_platform_admin_role_arn }}"
+
+  - name: awx-eks-operations-bootstrap
+    description: "Run controlled bootstrap checks and namespace/RBAC preparation for dev EKS."
+    organization: platform-team
+    project: awx-eks-operations
+    job_type: run
+    playbook: playbooks/eks_bootstrap.yml
+    inventory: midh-dev-eks-control
+    execution_environment: ee-aws-kubernetes
+    credentials:
+      - "{{ awx_base_aws_credential_name }}"
+      - awx-eks-operations-assume-role
+    concurrent_jobs_enabled: false
+    ask_variables_on_launch: true
+    ask_inventory_on_launch: false
+    ask_scm_branch_on_launch: false
+    verbosity: 1
+    extra_vars:
+      env: "{{ env }}"
+      aws_region: "{{ aws_region }}"
+      aws_assume_role_profile: "{{ aws_assume_role_profile }}"
+      eks_cluster_name: "{{ eks_cluster_name }}"
+      eks_platform_admin_role_arn: "{{ eks_platform_admin_role_arn }}"
+      platform_namespace: platform-system
+
+  - name: awx-eks-operations-helm-release
+    description: "Run a controlled Helm release operation against dev EKS."
+    organization: platform-team
+    project: awx-eks-operations
+    job_type: run
+    playbook: playbooks/eks_helm_release.yml
+    inventory: midh-dev-eks-control
+    execution_environment: ee-aws-kubernetes
+    credentials:
+      - "{{ awx_base_aws_credential_name }}"
+      - awx-eks-operations-assume-role
+    concurrent_jobs_enabled: false
+    ask_variables_on_launch: true
+    ask_inventory_on_launch: false
+    ask_scm_branch_on_launch: false
+    verbosity: 1
+    extra_vars:
+      env: "{{ env }}"
+      aws_region: "{{ aws_region }}"
+      aws_assume_role_profile: "{{ aws_assume_role_profile }}"
+      eks_cluster_name: "{{ eks_cluster_name }}"
+      eks_platform_admin_role_arn: "{{ eks_platform_admin_role_arn }}"
+      helm_release_state: dry_run
